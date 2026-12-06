@@ -40,7 +40,31 @@ bun install
 > [!NOTE]
 > `tauri::generate_context!()` 在編譯 Rust 目標時會檢查 `../dist` 目錄是否存在，因此若剛清理過工作區，請先執行 `bun run build`（或直接執行 `bun run verify`，其已將 `build` 排在後端檢查之前）。
 
-## 4. 常見排解
+## 4. GitHub Actions CI/CD 執行與排錯
+
+專案透過 [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml) 與 [`.github/workflows/cd.yml`](../../.github/workflows/cd.yml) 串聯完整 `develop` → PR 審查 → `main` 自動跨平台釋出流程：
+
+### 4.1 持續整合與自動 PR（`ci.yml`）
+- **觸發條件與執行矩陣**：
+  - `pull_request` 及 `push` 至 `develop`：於 `ubuntu-24.04` 執行 `bun run verify`，提供快速驗證回饋。
+  - `push` 至 `main` 或手動觸發（`workflow_dispatch`）：於 `ubuntu-24.04`、`macos-latest` 與 `windows-latest` 三平台完整矩陣執行 `bun run verify`。
+- **自動建立 Pull Request（`auto-pr` Job）**：
+  - 僅在 `develop` 分支推送且 `verify` 全數通過後觸發；自動檢查 `origin/main..HEAD` 是否有新提交，若尚無開啟中的 `develop -> main` PR 則自動建立，若已存在則追加驗證紀錄留言。
+- **GitHub 儲存庫必要權限設定**：
+  - 須於 GitHub 儲存庫 `Settings -> Actions -> General -> Workflow permissions` 勾選 **`Allow GitHub Actions to create and approve pull requests`**，否則 `auto-pr` 會被拒絕。
+- **CI 瀏覽器與失敗診斷**：
+  - `playwright.config.ts` 於本機 macOS 會自動偵測系統 Chrome；在 CI 環境（`CI=true`）固定使用 Playwright 鎖定版本之 `chromium`。
+  - Playwright E2E 失敗時會上傳 `playwright-diagnostics-<os>` artifact（保留 7 天）。
+
+### 4.2 跨平台 CD 自動發布（`cd.yml`）
+- **觸發條件**：使用者於 GitHub 同意合併 PR 並推送至 `main`（或手動觸發 `workflow_dispatch`）時啟動。
+- **三階段原子發布**：
+  1. `prepare`：讀取 `src-tauri/tauri.conf.json` 之 `version`，若 `v<version>` Tag 尚未存在則採用 `v<version>`，若已存在則自動採用 `v<version>-build.<run_number>` 並先建立 Draft Release。
+  2. `build`：平行建置 4 項跨平台目標（`aarch64-apple-darwin` `.dmg`、`x86_64-apple-darwin` `.dmg`、`windows-latest` `.msi`/`.exe`、`ubuntu-24.04` `.deb`/`.rpm`/`.AppImage`），並設定 `NO_STRIP: true` 與 `APPIMAGE_EXTRACT_AND_RUN: 1` 避開現代 ELF `.relr.dyn` 造成 `linuxdeploy` 中斷。
+  3. `publish`：確認 4 目標全數上傳成功後將 Draft Release 轉為正式公開，供使用者直接下載。
+- **系統依賴與未簽章提示**：Linux runner 會自動安裝 Tauri v2 必備系統套件並透過 `Swatinem/rust-cache@v2` 快取 `src-tauri/target`。尚未配置 Apple / Windows 簽章憑證前，產出之安裝檔在初次開啟時會顯示作業系統未簽章提示。
+
+## 5. 常見排解
 
 - **Playwright 找不到瀏覽器**：確認本機已安裝 Chrome（詳見 `playwright.config.ts` 偵測路徑），或執行 `bunx playwright install chromium`。
 - **Rust 測試後殘留縮圖快取**：後端測試皆將快取導向 `tempfile::tempdir()` 隨測試結束自動清除，不會污染使用者的系統 App Cache 或系統垃圾桶。

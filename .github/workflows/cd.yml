@@ -1,0 +1,177 @@
+name: CD Release
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+    inputs:
+      release_draft:
+        description: "保留為 Draft Release（不立即公開）"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: cd-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    name: Prepare Release
+    runs-on: ubuntu-24.04
+    outputs:
+      release_id: ${{ steps.release.outputs.release_id }}
+      tag_name: ${{ steps.release.outputs.tag_name }}
+      release_url: ${{ steps.release.outputs.release_url }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Create Draft GitHub Release
+        id: release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          VERSION="$(jq -r '.version' src-tauri/tauri.conf.json)"
+          BASE_TAG="v${VERSION}"
+
+          if git ls-remote --tags origin "refs/tags/${BASE_TAG}" | grep -q . || gh release view "${BASE_TAG}" >/dev/null 2>&1; then
+            TAG_NAME="${BASE_TAG}-build.${GITHUB_RUN_NUMBER}"
+          else
+            TAG_NAME="${BASE_TAG}"
+          fi
+
+          RESPONSE="$(gh api --method POST "repos/${GITHUB_REPOSITORY}/releases" \
+            -f tag_name="${TAG_NAME}" \
+            -f target_commitish="${GITHUB_SHA}" \
+            -f name="Neo Gallery ${TAG_NAME}" \
+            -F draft=true \
+            -F prerelease=false \
+            -F generate_release_notes=true)"
+
+          RELEASE_ID="$(printf '%s' "$RESPONSE" | jq -r '.id')"
+          RELEASE_URL="$(printf '%s' "$RESPONSE" | jq -r '.html_url')"
+
+          {
+            echo "release_id=${RELEASE_ID}"
+            echo "tag_name=${TAG_NAME}"
+            echo "release_url=${RELEASE_URL}"
+          } >> "$GITHUB_OUTPUT"
+
+  build:
+    name: Build (${{ matrix.name }})
+    needs: prepare
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: macOS Apple Silicon
+            platform: macos-latest
+            rust_target: aarch64-apple-darwin
+            args: --target aarch64-apple-darwin
+          - name: macOS Intel
+            platform: macos-latest
+            rust_target: x86_64-apple-darwin
+            args: --target x86_64-apple-darwin
+          - name: Windows x64
+            platform: windows-latest
+            rust_target: ""
+            args: ""
+          - name: Linux x64
+            platform: ubuntu-24.04
+            rust_target: ""
+            args: ""
+    runs-on: ${{ matrix.platform }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Install Tauri Linux system dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev \
+            libgtk-3-dev \
+            libayatana-appindicator3-dev \
+            librsvg2-dev \
+            patchelf \
+            libssl-dev \
+            pkg-config \
+            build-essential \
+            xdg-utils
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.rust_target }}
+
+      - name: Rust cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: "./src-tauri -> target"
+          key: cd-${{ matrix.name }}
+
+      - name: Install frontend dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Build and upload Tauri bundles
+        uses: tauri-apps/tauri-action@v1
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          NO_STRIP: true
+          APPIMAGE_EXTRACT_AND_RUN: 1
+          # 日後加入程式碼簽章憑證時，可於此接入：
+          # APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          # APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          # APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          # APPLE_ID: ${{ secrets.APPLE_ID }}
+          # APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          # APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        with:
+          releaseId: ${{ needs.prepare.outputs.release_id }}
+          tauriScript: bun run tauri
+          args: ${{ matrix.args }}
+          uploadUpdaterJson: false
+          retryAttempts: 2
+
+  publish:
+    name: Publish Release
+    needs: [prepare, build]
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Finalize GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_ID: ${{ needs.prepare.outputs.release_id }}
+          TAG_NAME: ${{ needs.prepare.outputs.tag_name }}
+          RELEASE_URL: ${{ needs.prepare.outputs.release_url }}
+          KEEP_DRAFT: ${{ github.event_name == 'workflow_dispatch' && inputs.release_draft }}
+        run: |
+          set -euo pipefail
+          if [ "$KEEP_DRAFT" = "true" ]; then
+            echo "保留為 Draft Release：${RELEASE_URL}" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          PUBLISHED="$(gh api --method PATCH "repos/${GITHUB_REPOSITORY}/releases/${RELEASE_ID}" -F draft=false)"
+          FINAL_URL="$(printf '%s' "$PUBLISHED" | jq -r '.html_url')"
+          {
+            echo "## Neo Gallery ${TAG_NAME} 已正式發布"
+            echo ""
+            echo "跨平台安裝檔已建置並公開於：[${FINAL_URL}](${FINAL_URL})"
+          } >> "$GITHUB_STEP_SUMMARY"

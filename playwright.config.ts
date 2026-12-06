@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import { defineConfig, devices } from '@playwright/test';
 
 const macChromePath = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
-const hasSystemChrome = fs.existsSync(macChromePath);
+const useSystemMacChrome = !process.env.CI && fs.existsSync(macChromePath);
 
 export default defineConfig({
   testDir: './e2e',
@@ -15,10 +15,10 @@ export default defineConfig({
   },
   projects: [
     {
-      name: hasSystemChrome ? 'chrome' : 'chromium',
+      name: useSystemMacChrome ? 'chrome' : 'chromium',
       use: {
         ...devices['Desktop Chrome'],
-        ...(hasSystemChrome ? { channel: 'chrome' } : {}),
+        ...(useSystemMacChrome ? { channel: 'chrome' } : {}),
       },
     },
   ],

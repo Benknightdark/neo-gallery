@@ -317,7 +317,10 @@ fn e2e_gallery_protocol_thumb_cache_full_and_auth_boundaries() {
     assert_eq!(unauth_resp.status(), StatusCode::FORBIDDEN);
 
     // 6. 授權目錄內不存在的檔案回傳 404
-    let missing_path = format!("{}/does-not-exist.png", scan.root_path);
+    let missing_path = PathBuf::from(&scan.root_path)
+        .join("does-not-exist.png")
+        .to_string_lossy()
+        .into_owned();
     let encoded_missing =
         percent_encoding::utf8_percent_encode(&missing_path, percent_encoding::NON_ALPHANUMERIC)
             .to_string();

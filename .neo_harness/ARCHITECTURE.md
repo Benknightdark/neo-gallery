@@ -41,8 +41,10 @@
 | 後端掃描、檔案衝突處理、縮圖快取與授權邊界單元測試 | 可執行規則 | `bun run test:backend:unit` |
 | 後端無頭 Tauri `MockRuntime` IPC 生命週期與安全拒絕測試 | 可執行規則 | `bun run test:backend:e2e` |
 | 全堆疊完整閉環驗證（依序執行上述所有檢查與正式建置） | 可執行規則 | `bun run verify` |
+| GitHub Actions CI 與自動建立 PR（`develop` / PR 跑 Ubuntu；`main`/手動跑三平台） | 可執行規則 | `.github/workflows/ci.yml` 呼叫 `bun run verify` 並於 `develop` 通過後建立 `develop -> main` PR |
+| GitHub Actions 跨平台 CD 原子發布（macOS ARM64/Intel、Windows、Linux） | 可執行規則 | `.github/workflows/cd.yml`（`prepare` -> 4 目標 `build` -> `publish` Release） |
 | Vue SFC 元件僅透過 `src/services/tauriBridge.ts` 存取 Tauri API | 文件規則 | 程式碼審查 `src/components/*.vue` |
 
 ## 未確認事項
 
-- 遠端 CI 平台（如 GitHub Actions / GitLab CI）與自動化發版流程尚未指定，目前僅提供本機統一驗證入口 `bun run verify`。
+- 各作業系統程式碼簽章憑證（macOS Apple Developer Notarization、Windows Authenticode）尚未配置於 GitHub Secrets，目前 CD 產出未簽章安裝包。

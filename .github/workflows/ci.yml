@@ -1,0 +1,160 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+      - develop
+  pull_request: {}
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Verify (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON((github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/develop')) && '["ubuntu-24.04"]' || '["ubuntu-24.04", "macos-latest", "windows-latest"]') }}
+    env:
+      PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/ms-playwright
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Install Tauri Linux system dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev \
+            libgtk-3-dev \
+            libayatana-appindicator3-dev \
+            librsvg2-dev \
+            patchelf \
+            libssl-dev \
+            pkg-config \
+            build-essential
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Rust cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: "./src-tauri -> target"
+
+      - name: Install frontend dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Cache Playwright browsers
+        id: playwright-cache
+        uses: actions/cache@v6
+        with:
+          path: ${{ env.PLAYWRIGHT_BROWSERS_PATH }}
+          key: playwright-${{ runner.os }}-${{ hashFiles('bun.lock') }}
+
+      - name: Install Playwright Linux dependencies
+        if: runner.os == 'Linux'
+        run: bunx playwright install-deps chromium
+
+      - name: Install Playwright Chromium
+        if: steps.playwright-cache.outputs.cache-hit != 'true'
+        run: bunx playwright install chromium
+
+      - name: Run bun run verify
+        run: bun run verify
+
+      - name: Upload Playwright diagnostics on failure
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: playwright-diagnostics-${{ matrix.os }}
+          path: |
+            test-results/
+            playwright-report/
+          if-no-files-found: ignore
+          retention-days: 7
+
+  auto-pr:
+    name: Auto-create PR (develop -> main)
+    needs: verify
+    if: github.event_name == 'push' && github.ref == 'refs/heads/develop'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      pull-requests: write
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Create or update PR from develop to main
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          if ! git fetch origin main; then
+            echo "::notice::遠端尚未建立 main 分支，略過自動建立 PR。"
+            exit 0
+          fi
+
+          AHEAD="$(git rev-list --count origin/main..HEAD)"
+          if [ "$AHEAD" -eq 0 ]; then
+            echo "develop 與 main 無新差異提交，略過 PR 建立。"
+            exit 0
+          fi
+
+          EXISTING_PR="$(gh pr list --base main --head develop --state open --json number --jq '.[0].number // empty')"
+          SHORT_SHA="$(git rev-parse --short HEAD)"
+          COMMIT_LOG="$(git log --pretty=format:'- %h %s' origin/main..HEAD | head -n 30)"
+
+          if [ -z "$EXISTING_PR" ]; then
+            PR_BODY=$(cat <<EOF
+          ## 自動整合請求（develop → main）
+
+          本 Pull Request 由 \`develop\` 分支 CI 通過後自動建立（最新驗證提交：\`${SHORT_SHA}\`）。
+
+          ### 已通過檢查
+          - \`bun run verify\`（TypeScript / Vue SFC 型別檢查、Vitest、Vite Build、Playwright E2E、Rust fmt/clippy、後端 Unit & Tauri E2E）
+
+          ### 包含提交
+          ${COMMIT_LOG}
+
+          ---
+          > 審核並點擊 **Merge** 合併至 \`main\` 後，將自動觸發 CD 工作流程建置跨平台安裝檔並發布 GitHub Release。
+          EOF
+          )
+            gh pr create \
+              --base main \
+              --head develop \
+              --title "Release: merge develop into main (${SHORT_SHA})" \
+              --body "$PR_BODY"
+          else
+            COMMENT_BODY=$(cat <<EOF
+          \`develop\` 分支已推進至 \`${SHORT_SHA}\` 並再次通過完整 \`bun run verify\` 驗證：
+
+          ${COMMIT_LOG}
+          EOF
+          )
+            gh pr comment "$EXISTING_PR" --body "$COMMENT_BODY"
+          fi
