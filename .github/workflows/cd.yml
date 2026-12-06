@@ -42,7 +42,8 @@ jobs:
           VERSION="$(jq -r '.version' src-tauri/tauri.conf.json)"
           BASE_TAG="v${VERSION}"
 
-          if git ls-remote --tags origin "refs/tags/${BASE_TAG}" | grep -q . || gh release view "${BASE_TAG}" >/dev/null 2>&1; then
+          REMOTE_TAG_MATCH="$(git ls-remote --tags origin "refs/tags/${BASE_TAG}")"
+          if [ -n "$REMOTE_TAG_MATCH" ] || gh release view "${BASE_TAG}" >/dev/null 2>&1; then
             TAG_NAME="${BASE_TAG}-build.${GITHUB_RUN_NUMBER}"
           else
             TAG_NAME="${BASE_TAG}"

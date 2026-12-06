@@ -15,6 +15,7 @@
 | `bun run tauri dev` | 啟動完整 Tauri 桌面開發視窗並自動連線至 Vite |
 | `bun run tauri build` | 建置並打包發行用 Tauri 原生桌面應用程式 |
 | `bun run tauri icon src-tauri/icons/icon.png` | 依來源圖示產生 macOS (`.icns`)、Windows (`.ico`) 與各尺寸 PNG 圖示資源 |
+| `actionlint .github/workflows/ci.yml .github/workflows/cd.yml` | 本機靜態檢查 GitHub Actions 工作流程運算式、Context 權限與內嵌 Shell 腳本（需已安裝 `actionlint`） |
 | `cargo fmt --manifest-path src-tauri/Cargo.toml` | 自動格式化 `src-tauri` 所有 Rust 原始碼 |
 | `cargo fmt --manifest-path src-tauri/Cargo.toml -- --check` | 檢查 `src-tauri` Rust 原始碼是否符合標準格式 |
 | `cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings` | 對 `src-tauri` 所有目標執行嚴格 Clippy 靜態分析 |
