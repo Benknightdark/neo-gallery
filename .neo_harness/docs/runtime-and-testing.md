@@ -61,9 +61,16 @@ bun install
 - **觸發條件**：使用者於 GitHub 同意合併 PR 並推送至 `main`（或手動觸發 `workflow_dispatch`）時啟動。
 - **三階段原子發布**：
   1. `prepare`：讀取 `src-tauri/tauri.conf.json` 之 `version`，若 `v<version>` Tag 尚未存在則採用 `v<version>`，若已存在則自動採用 `v<version>-build.<run_number>` 並先建立 Draft Release。
-  2. `build`：平行建置 4 項跨平台目標（`aarch64-apple-darwin` `.dmg`、`x86_64-apple-darwin` `.dmg`、`windows-latest` `.msi`/`.exe`、`ubuntu-24.04` `.deb`/`.rpm`/`.AppImage`），並設定 `NO_STRIP: true` 與 `APPIMAGE_EXTRACT_AND_RUN: 1` 避開現代 ELF `.relr.dyn` 造成 `linuxdeploy` 中斷。
-  3. `publish`：確認 4 目標全數上傳成功後將 Draft Release 轉為正式公開，供使用者直接下載。
-- **系統依賴與未簽章提示**：Linux runner 會自動安裝 Tauri v2 必備系統套件並透過 `Swatinem/rust-cache@v2` 快取 `src-tauri/target`。尚未配置 Apple / Windows 簽章憑證前，產出之安裝檔在初次開啟時會顯示作業系統未簽章提示。
+  2. `build`：平行建置 3 項目標（`aarch64-apple-darwin` Apple Silicon `.dmg`、`windows-latest` x64 `.msi`/`.exe`、`ubuntu-24.04` x64 `.deb`/`.rpm`/`.AppImage`），不建置 macOS Intel 安裝檔；Linux 設定 `NO_STRIP: true` 與 `APPIMAGE_EXTRACT_AND_RUN: 1` 避開現代 ELF `.relr.dyn` 造成 `linuxdeploy` 中斷。
+  3. `publish`：確認 3 目標全數上傳成功後將 Draft Release 轉為正式公開，供使用者直接下載。
+- **macOS 安裝與簽章**：`src-tauri/tauri.conf.json` 設定 ad-hoc signing identity `-`，避免 Apple Silicon DMG 內的 App 從瀏覽器下載後顯示「已損毀」。目前沒有 Developer ID 與 notarization credentials，首次開啟仍可能需要到「系統設定 > 隱私權與安全性」選擇「仍要打開」。若要讓下載後直接通過 Gatekeeper，於 GitHub Actions 設定以下六個 secrets；CD 會自動切換至 Developer ID 簽章及 notarization。只設定部分 secrets 時 macOS build 會失敗並保留 Draft Release。憑證和 Tauri 的行為詳見 [macOS Code Signing | Tauri](https://v2.tauri.app/distribute/sign/macos/)。
+  - `APPLE_CERTIFICATE`：Developer ID Application `.p12` 憑證的單行 Base64 內容。
+  - `APPLE_CERTIFICATE_PASSWORD`：匯出 `.p12` 時設定的密碼。
+  - `APPLE_SIGNING_IDENTITY`：Keychain identity，例如 `Developer ID Application: Name (TEAMID)`。
+  - `APPLE_ID`：Apple Developer 帳號 Email。
+  - `APPLE_PASSWORD`：Apple 帳號的 app-specific password。
+  - `APPLE_TEAM_ID`：Apple Developer Team ID。
+- **系統依賴與 Windows 未簽章提示**：Linux runner 會自動安裝 Tauri v2 必備系統套件並透過 `Swatinem/rust-cache@v2` 快取 `src-tauri/target`。Windows Authenticode 憑證尚未配置，Windows 安裝檔仍會顯示未簽章提示。
 
 ## 5. 常見排解
 
