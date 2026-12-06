@@ -55,6 +55,7 @@ bun install
 - **CI 瀏覽器與失敗診斷**：
   - `playwright.config.ts` 於本機 macOS 會自動偵測系統 Chrome；在 CI 環境（`CI=true`）固定使用 Playwright 鎖定版本之 `chromium`。
   - Playwright E2E 失敗時會上傳 `playwright-diagnostics-<os>` artifact（保留 7 天）。
+  - 異動 `.github/workflows/*.yml` 後建議於本機先執行 `actionlint .github/workflows/ci.yml .github/workflows/cd.yml` 檢查運算式 Context 與 ShellCheck 警告。
 
 ### 4.2 跨平台 CD 自動發布（`cd.yml`）
 - **觸發條件**：使用者於 GitHub 同意合併 PR 並推送至 `main`（或手動觸發 `workflow_dispatch`）時啟動。
