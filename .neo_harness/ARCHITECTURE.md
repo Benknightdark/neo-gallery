@@ -42,9 +42,9 @@
 | 後端無頭 Tauri `MockRuntime` IPC 生命週期與安全拒絕測試 | 可執行規則 | `bun run test:backend:e2e` |
 | 全堆疊完整閉環驗證（依序執行上述所有檢查與正式建置） | 可執行規則 | `bun run verify` |
 | GitHub Actions CI 與自動建立 PR（`develop` / PR 跑 Ubuntu；`main`/手動跑三平台） | 可執行規則 | `.github/workflows/ci.yml` 呼叫 `bun run verify` 並於 `develop` 通過後建立 `develop -> main` PR |
-| GitHub Actions 跨平台 CD 原子發布（macOS ARM64/Intel、Windows、Linux） | 可執行規則 | `.github/workflows/cd.yml`（`prepare` -> 4 目標 `build` -> `publish` Release） |
+| GitHub Actions 跨平台 CD 原子發布（macOS ARM64、Windows x64、Linux x64） | 可執行規則 | `.github/workflows/cd.yml`（`prepare` -> 3 目標 `build` -> `publish` Release） |
 | Vue SFC 元件僅透過 `src/services/tauriBridge.ts` 存取 Tauri API | 文件規則 | 程式碼審查 `src/components/*.vue` |
 
 ## 未確認事項
 
-- 各作業系統程式碼簽章憑證（macOS Apple Developer Notarization、Windows Authenticode）尚未配置於 GitHub Secrets，目前 CD 產出未簽章安裝包。
+- GitHub Actions 尚未配置 Apple Developer ID 與 notarization 憑證；macOS bundle 使用 ad-hoc signing identity `-`，避免 Apple Silicon 下載後被判為損毀，但首次開啟仍可能需要使用者在「系統設定 > 隱私權與安全性」允許。Windows Authenticode 憑證也尚未配置。
